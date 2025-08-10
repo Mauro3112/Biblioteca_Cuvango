@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste de Processamento PDF</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        .upload-area {
+            border: 2px dashed #667eea;
+            padding: 40px;
+            text-align: center;
+            border-radius: 8px;
+            margin: 20px 0;
+            background: rgba(102, 126, 234, 0.05);
+        }
+        .upload-area.dragover {
+            background: rgba(102, 126, 234, 0.1);
+            border-color: #5a6dd3;
+        }
+        .test-button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        .test-button:hover {
+            background: #5a6dd3;
+        }
+        .test-button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .results {
+            margin-top: 20px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .log {
+            background: #1a1a1a;
+            color: #00ff00;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            height: 300px;
+            overflow-y: scroll;
+            margin: 20px 0;
+        }
+        .success { color: #4caf50; }
+        .warning { color: #ff9800; }
+        .error { color: #f44336; }
+        .page-preview {
+            background: white;
+            border: 1px solid #ddd;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 6px;
+        }
+        .page-header {
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+        .progress-bar {
+            background: #e0e0e0;
+            height: 6px;
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        .progress-fill {
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            height: 100%;
+            transition: width 0.3s ease;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔬 Teste de Processamento PDF</h1>
+        <p>Esta página permite testar o processamento de PDF sem precisar do sistema completo.</p>
+        
+        <div class="upload-area" id="uploadArea">
+            <p>📁 <strong>Arraste um PDF aqui ou clique para selecionar</strong></p>
+            <p>Formatos aceitos: PDF (máx. 100MB)</p>
+            <input type="file" id="fileInput" accept=".pdf" style="display: none;">
+        </div>
+
+        <div id="fileInfo" style="display: none;">
+            <h3>📄 Arquivo Selecionado:</h3>
+            <p id="fileName"></p>
+            <p id="fileSize"></p>
+            <p id="fileType"></p>
+        </div>
+
+        <div>
+            <button class="test-button" id="testBtn" disabled onclick="testPDF()">
+                🧪 Testar Processamento
+            </button>
+            <button class="test-button" id="clearBtn" onclick="clearResults()">
+                🗑️ Limpar Resultados
+            </button>
+        </div>
+
+        <div id="progress" style="display: none;">
+            <p>Processando PDF...</p>
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+            </div>
+        </div>
+
+        <div id="logContainer">
+            <h3>📊 Log de Processamento:</h3>
+            <div class="log" id="logOutput"></div>
+        </div>
+
+        <div id="results" style="display: none;">
+            <h3>📋 Resultados:</h3>
+            <div id="resultsContent"></div>
+        </div>
+
+        <div id="pagesPreview" style="display: none;">
+            <h3>📖 Prévia das Páginas:</h3>
+            <div id="pagesContent"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        let selectedFile = null;
+        let logOutput = document.getElementById('logOutput');
+
+        // Override console.log para mostrar no log
+        const originalLog = console.log;
+        const originalWarn = console.warn;
+        const originalError = console.error;
+
+        console.log = function(...args) {
+            originalLog.apply(console, args);
+            addToLog(args.join(' '), 'success');
+        };
+
+        console.warn = function(...args) {
+            originalWarn.apply(console, args);
+            addToLog(args.join(' '), 'warning');
+        };
+
+        console.error = function(...args) {
+            originalError.apply(console, args);
+            addToLog(args.join(' '), 'error');
+        };
+
+        function addToLog(message, type = 'success') {
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = document.createElement('div');
+            logEntry.className = type;
+            logEntry.innerHTML = `[${timestamp}] ${message}`;
+            logOutput.appendChild(logEntry);
+            logOutput.scrollTop = logOutput.scrollHeight;
+        }
+
+        // Setup upload area
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const testBtn = document.getElementById('testBtn');
+
+        uploadArea.addEventListener('click', () => fileInput.click());
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileSelect(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        function handleFileSelect(file) {
+            if (file.type !== 'application/pdf') {
+                alert('Por favor, selecione um arquivo PDF.');
+                return;
+            }
+
+            if (file.size > 100 * 1024 * 1024) {
+                alert('Arquivo muito grande. Máximo: 100MB.');
+                return;
+            }
+
+            selectedFile = file;
+            document.getElementById('fileInfo').style.display = 'block';
+            document.getElementById('fileName').textContent = `Nome: ${file.name}`;
+            document.getElementById('fileSize').textContent = `Tamanho: ${formatFileSize(file.size)}`;
+            document.getElementById('fileType').textContent = `Tipo: ${file.type}`;
+            testBtn.disabled = false;
+
+            addToLog(`📁 Arquivo selecionado: ${file.name} (${formatFileSize(file.size)})`);
+        }
+
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        async function testPDF() {
+            if (!selectedFile) {
+                alert('Selecione um arquivo PDF primeiro.');
+                return;
+            }
+
+            testBtn.disabled = true;
+            document.getElementById('progress').style.display = 'block';
+            document.getElementById('results').style.display = 'none';
+            document.getElementById('pagesPreview').style.display = 'none';
+
+            try {
+                addToLog('🚀 Iniciando teste de processamento PDF...');
+                
+                // Simular progresso
+                updateProgress(10);
+
+                // Importar o StorageService (assumindo que está disponível)
+                // Para teste real, você precisará ajustar este import baseado na estrutura do seu projeto
+                addToLog('📚 Carregando PDF.js...');
+                const pdfjsLib = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@5.3.31/build/pdf.min.js');
+                
+                updateProgress(20);
+
+                // Configurar worker
+                pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@5.3.31/build/pdf.worker.min.js';
+                addToLog('🔧 Worker PDF.js configurado');
+
+                updateProgress(30);
+
+                // Ler arquivo
+                addToLog('📖 Lendo arquivo...');
+                const arrayBuffer = await selectedFile.arrayBuffer();
+                addToLog(`✅ ArrayBuffer criado: ${arrayBuffer.byteLength} bytes`);
+
+                updateProgress(40);
+
+                // Carregar PDF
+                addToLog('⏳ Carregando PDF...');
+                const loadingTask = pdfjsLib.getDocument({
+                    data: arrayBuffer,
+                    useWorkerFetch: false,
+                    isEvalSupported: false,
+                    useSystemFonts: true,
+                    verbosity: 0
+                });
+
+                const pdf = await loadingTask.promise;
+                const totalPages = pdf.numPages;
+                addToLog(`📄 PDF carregado: ${totalPages} páginas`);
+
+                updateProgress(50);
+
+                // Processar páginas
+                const maxPages = Math.min(totalPages, 5); // Limitar para teste
+                const pages = [];
+                let successfulExtractions = 0;
+
+                for (let i = 1; i <= maxPages; i++) {
+                    updateProgress(50 + (i / maxPages) * 40);
+                    addToLog(`⚙️ Processando página ${i}/${maxPages}...`);
+
+                    try {
+                        const page = await pdf.getPage(i);
+                        const textContent = await page.getTextContent();
+                        
+                        const pageText = textContent.items
+                            .map(item => (item.str || '').trim())
+                            .filter(str => str.length > 0)
+                            .join(' ')
+                            .trim();
+
+                        if (pageText && pageText.length > 10) {
+                            addToLog(`✅ Página ${i}: ${pageText.length} caracteres extraídos`);
+                            successfulExtractions++;
+                            pages.push({
+                                pageNumber: i,
+                                content: pageText,
+                                type: 'extracted',
+                                length: pageText.length
+                            });
+                        } else {
+                            addToLog(`⚠️ Página ${i}: Nenhum texto útil encontrado`);
+                            pages.push({
+                                pageNumber: i,
+                                content: 'Página sem texto extraível',
+                                type: 'empty',
+                                length: 0
+                            });
+                        }
+                    } catch (pageError) {
+                        addToLog(`❌ Erro na página ${i}: ${pageError.message}`);
+                        pages.push({
+                            pageNumber: i,
+                            content: `Erro: ${pageError.message}`,
+                            type: 'error',
+                            length: 0
+                        });
+                    }
+                }
+
+                updateProgress(100);
+
+                // Mostrar resultados
+                displayResults({
+                    totalPages,
+                    processedPages: maxPages,
+                    successfulExtractions,
+                    pages
+                });
+
+                addToLog(`🎉 Teste concluído: ${successfulExtractions}/${maxPages} páginas com texto extraído`);
+
+            } catch (error) {
+                addToLog(`❌ Erro no teste: ${error.message}`);
+                console.error('Erro detalhado:', error);
+            } finally {
+                testBtn.disabled = false;
+                document.getElementById('progress').style.display = 'none';
+            }
+        }
+
+        function updateProgress(percent) {
+            document.getElementById('progressFill').style.width = percent + '%';
+        }
+
+        function displayResults(results) {
+            const resultsDiv = document.getElementById('results');
+            const resultsContent = document.getElementById('resultsContent');
+            const pagesPreview = document.getElementById('pagesPreview');
+            const pagesContent = document.getElementById('pagesContent');
+
+            // Resumo dos resultados
+            resultsContent.innerHTML = `
+                <div class="page-preview">
+                    <div class="page-header">📊 Resumo do Processamento</div>
+                    <p><strong>Total de páginas:</strong> ${results.totalPages}</p>
+                    <p><strong>Páginas processadas:</strong> ${results.processedPages}</p>
+                    <p><strong>Páginas com texto extraído:</strong> ${results.successfulExtractions}</p>
+                    <p><strong>Taxa de sucesso:</strong> ${Math.round((results.successfulExtractions / results.processedPages) * 100)}%</p>
+                </div>
+            `;
+
+            // Prévia das páginas
+            pagesContent.innerHTML = '';
+            results.pages.forEach(page => {
+                const pageDiv = document.createElement('div');
+                pageDiv.className = 'page-preview';
+                
+                const statusEmoji = page.type === 'extracted' ? '✅' : page.type === 'empty' ? '⚠️' : '❌';
+                const preview = page.content.length > 200 ? page.content.substring(0, 200) + '...' : page.content;
+                
+                pageDiv.innerHTML = `
+                    <div class="page-header">${statusEmoji} Página ${page.pageNumber} (${page.type}) - ${page.length} chars</div>
+                    <p>${preview}</p>
+                `;
+                pagesContent.appendChild(pageDiv);
+            });
+
+            resultsDiv.style.display = 'block';
+            pagesPreview.style.display = 'block';
+        }
+
+        function clearResults() {
+            logOutput.innerHTML = '';
+            document.getElementById('results').style.display = 'none';
+            document.getElementById('pagesPreview').style.display = 'none';
+            document.getElementById('fileInfo').style.display = 'none';
+            document.getElementById('progress').style.display = 'none';
+            selectedFile = null;
+            testBtn.disabled = true;
+            fileInput.value = '';
+            updateProgress(0);
+            addToLog('🗑️ Resultados limpos');
+        }
+
+        // Log inicial
+        addToLog('🔬 Sistema de teste PDF inicializado');
+        addToLog('📋 Selecione um arquivo PDF para começar o teste');
+    </script>
+</body>
+</html> 
